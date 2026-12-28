@@ -1,0 +1,65 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Acesso Protegido — {{ app_title }}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_v }}">
+  <script src="{{ url_for('static', filename='theme.js') }}?v={{ asset_v }}"></script>
+</head>
+<body>
+  <div class="login-shell">
+    <div class="card login-card">
+      <div class="login-header-row">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true">🔒</div>
+          <div>
+            <div class="brand-title">{{ app_title }}</div>
+            <div class="brand-subtitle">100% Offline · {{ host }}:{{ port }}</div>
+          </div>
+        </div>
+        <button
+          id="loginThemeToggleBtn"
+          class="btn btn-secondary btn-sm btn-theme-toggle"
+          type="button"
+          data-theme-toggle
+          aria-pressed="false"
+          aria-label="Ativar tema claro"
+        >
+          <span class="theme-icon" aria-hidden="true">☀️</span>
+          <span class="theme-label">Tema Claro</span>
+        </button>
+      </div>
+
+      <p class="muted" style="margin:0 0 14px;">
+        {% if user_required %}
+        Informe seu usuário e senha locais para acessar os detalhes financeiros PF.
+        {% else %}
+        Informe seu PIN/senha local configurado em <code>.env</code> para desbloquear suas finanças pessoais.
+        {% endif %}
+      </p>
+
+      <form id="pfLoginForm" class="form-grid" style="grid-template-columns:1fr;">
+        {% if user_required %}
+        <label>
+          <span>Usuário (Login)</span>
+          <input type="text" id="pfUserInput" autocomplete="username" placeholder="Seu login" required autofocus>
+        </label>
+        <label>
+          <span>Senha Local</span>
+          <input type="password" id="pfPinInput" autocomplete="current-password" placeholder="••••••••" required>
+        </label>
+        {% else %}
+        <label>
+          <span>PIN / Senha Local</span>
+          <input type="password" id="pfPinInput" autocomplete="current-password" placeholder="••••••••" required autofocus>
+        </label>
+        {% endif %}
+        <button type="submit" class="btn btn-primary" id="pfLoginBtn">Desbloquear Painel PF</button>
+        <p id="pfLoginError" class="val-saida" style="margin:4px 0 0;min-height:18px;"></p>
+      </form>
+    </div>
+  </div>
+  <script src="{{ url_for('static', filename='login.js') }}?v={{ asset_v }}" defer></script>
+</body>
+</html>

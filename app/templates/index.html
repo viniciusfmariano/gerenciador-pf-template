@@ -1,0 +1,893 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{{ app_title }} · Rede Privada Offline</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}?v={{ asset_v }}">
+  <script src="{{ url_for('static', filename='theme.js') }}?v={{ asset_v }}"></script>
+</head>
+<body
+  data-current-month="{{ current_month }}"
+  data-today="{{ today_iso }}"
+  data-host="{{ host }}"
+  data-port="{{ port }}"
+  data-pin-enabled="{{ 'true' if pin_enabled else 'false' }}"
+>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M12 2L4 5v6.09c0 5.05 3.41 9.76 8 10.91 4.59-1.15 8-5.86 8-10.91V5l-8-3z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <div class="brand-title">{{ app_title }}</div>
+          <div class="brand-subtitle">Esfera 100% Pessoa Física</div>
+        </div>
+      </div>
+
+      <nav class="nav-list" aria-label="Navegação principal">
+        <button class="nav-btn active" data-tab="home" type="button">
+          <span class="nav-icon">🏠</span>
+          <span>Home PF</span>
+        </button>
+        <button class="nav-btn" data-tab="lancamentos" type="button">
+          <span class="nav-icon">💸</span>
+          <span>Lançamentos</span>
+        </button>
+        <button class="nav-btn" data-tab="importar" type="button">
+          <span class="nav-icon">📥</span>
+          <span>Importar Extrato</span>
+        </button>
+        <button class="nav-btn" data-tab="contas" type="button">
+          <span class="nav-icon">🏦</span>
+          <span>Contas</span>
+        </button>
+        <button class="nav-btn" data-tab="categorias" type="button">
+          <span class="nav-icon">🏷️</span>
+          <span>Categorias</span>
+        </button>
+        <button class="nav-btn" data-tab="metas" type="button">
+          <span class="nav-icon">🎯</span>
+          <span>Metas</span>
+        </button>
+        <button class="nav-btn" data-tab="exports" type="button">
+          <span class="nav-icon">📦</span>
+          <span>Dados &amp; Exports</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="security-box">
+          <div class="security-badge">🔒 100% Offline · Rede Privada</div>
+          <div class="security-meta">{{ host }}:{{ port }}</div>
+          <div class="security-note">Sem exposição pública. Finanças pessoais isoladas de contas empresariais.</div>
+        </div>
+        <div class="sync-indicator">
+          <span>Auto-export:</span>
+          <strong id="sidebarExportTime">carregando...</strong>
+        </div>
+        {% if pin_enabled %}
+        <button id="pfLogoutBtn" class="btn btn-secondary btn-sm" type="button">🔒 Bloquear Painel</button>
+        {% endif %}
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1 id="greetingTitle">Olá! Central Financeira PF</h1>
+          <p id="todaySubtitle" class="muted">Carregando data local...</p>
+        </div>
+        <div class="topbar-actions">
+          <label class="month-control" for="monthPicker">
+            <span>Mês:</span>
+            <input type="month" id="monthPicker" value="{{ current_month }}">
+          </label>
+          <span class="vpn-pill" title="Servidor escutando exclusivamente na interface privada configurada">
+            🔒 {{ host }}:{{ port }}
+          </span>
+          {% if notion_home_url %}
+          <a
+            class="btn btn-secondary"
+            href="{{ notion_home_url }}"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Abrir Home no Notion ↗
+          </a>
+          {% endif %}
+          <button
+            id="themeToggleBtn"
+            class="btn btn-secondary btn-theme-toggle"
+            type="button"
+            data-theme-toggle
+            aria-pressed="false"
+            aria-label="Ativar tema claro"
+          >
+            <span class="theme-icon" aria-hidden="true">☀️</span>
+            <span class="theme-label">Tema Claro</span>
+          </button>
+          <button id="quickNewLancBtn" class="btn btn-primary" type="button">
+            + Novo Lançamento
+          </button>
+        </div>
+      </header>
+
+      <div id="toastArea" class="toast-area" aria-live="polite"></div>
+
+      <!-- TAB: HOME -->
+      <section id="tab-home" class="tab-panel active">
+        {% if not pin_enabled %}
+        <div class="alert-banner" style="margin-bottom:14px;">
+          <strong>🔐 Proteção por PIN opcional disponível:</strong> Para exigir PIN/senha local ao abrir <code>http://{{ host }}:{{ port }}</code> na rede privada, execute <code>python app\set_pin.py</code> na pasta raiz do projeto.
+        </div>
+        {% endif %}
+        <div class="kpi-grid">
+          <article class="kpi-card kpi-saldo">
+            <div class="kpi-label">Saldo Total (Contas)</div>
+            <div class="kpi-value" id="kpiSaldoTotal">R$ 0,00</div>
+            <div class="kpi-sub" id="kpiContasResumo">Contas ativas consolidadas</div>
+          </article>
+          <article class="kpi-card kpi-entrada">
+            <div class="kpi-label">Entradas PF (Mês)</div>
+            <div class="kpi-value" id="kpiEntradasMes">R$ 0,00</div>
+            <div class="kpi-sub" id="kpiEntradasPend">Confirmadas no período</div>
+          </article>
+          <article class="kpi-card kpi-saida">
+            <div class="kpi-label">Saídas PF (Mês)</div>
+            <div class="kpi-value" id="kpiSaidasMes">R$ 0,00</div>
+            <div class="kpi-sub" id="kpiSaidasPend">Confirmadas no período</div>
+          </article>
+          <article class="kpi-card kpi-balanco">
+            <div class="kpi-label">Balanço PF (Mês)</div>
+            <div class="kpi-value" id="kpiBalancoMes">R$ 0,00</div>
+            <div class="kpi-sub" id="kpiPendentesResumo">0 lançamentos pendentes</div>
+          </article>
+        </div>
+
+        <div class="pf-steps-bar" id="homeStepsBar" aria-label="Fluxo passo a passo PF">
+          <button type="button" class="pf-step-card" data-home-step="contas">
+            <span class="pf-step-title">1. Contas &amp; Saldos</span>
+            <span class="pf-step-meta" id="stepContasMeta">Conferir contas ativas</span>
+          </button>
+          <button type="button" class="pf-step-card" data-home-step="importar">
+            <span class="pf-step-title">2. Importar Extrato</span>
+            <span class="pf-step-meta" id="stepImportarMeta">OFX/CSV offline</span>
+          </button>
+          <button type="button" class="pf-step-card" data-home-step="lancamentos">
+            <span class="pf-step-title">3. Revisar Lançamentos</span>
+            <span class="pf-step-meta" id="stepLancMeta">0 pendente(s)</span>
+          </button>
+          <button type="button" class="pf-step-card" data-home-step="metas">
+            <span class="pf-step-title">4. Conferir &amp; Metas</span>
+            <span class="pf-step-meta" id="stepMetasMeta">Acompanhar progresso</span>
+          </button>
+        </div>
+
+        <article class="card aporte-pj-card" id="aportePjCard">
+          <div class="card-header">
+            <div>
+              <h2>🚀 Aporte Inicial PJ (Capital Separado)</h2>
+              <p class="muted" style="margin:4px 0 0;">
+                Gastos iniciais do negócio pagos por você — separados do custo de vida PF sem perder o saldo real do banco.
+              </p>
+            </div>
+            <div class="aporte-actions">
+              <button id="editAporteOrcBtn" class="btn btn-secondary btn-sm" type="button">Editar Teto</button>
+              <button id="quickNewAportePjBtn" class="btn btn-primary btn-sm" type="button">+ Lançar Gasto Inicial PJ</button>
+            </div>
+          </div>
+          <div class="aporte-stats">
+            <div class="aporte-stat">
+              <span class="muted">Orçamento aprovado</span>
+              <strong id="aportePjOrcamento">R$ 4.000,00</strong>
+            </div>
+            <div class="aporte-stat">
+              <span class="muted">Gasto até hoje</span>
+              <strong id="aportePjGasto" class="val-saida">R$ 0,00</strong>
+              <span class="muted" id="aportePjPendNote"></span>
+            </div>
+            <div class="aporte-stat">
+              <span class="muted">Restante disponível</span>
+              <strong id="aportePjRestante" class="val-entrada">R$ 4.000,00</strong>
+            </div>
+          </div>
+          <div class="aporte-progress-wrap">
+            <div class="progress-track">
+              <div id="aportePjBar" class="progress-fill" style="width:0%;background:var(--amber);"></div>
+            </div>
+            <div class="aporte-progress-meta">
+              <span id="aportePjPctLabel" class="muted">0% utilizado</span>
+              <span id="aportePjCountLabel" class="muted">0 lançamentos</span>
+            </div>
+          </div>
+          <p id="aportePjHint" class="muted hidden" style="margin:0;font-size:12px;"></p>
+          <div id="aportePjLista" class="mini-list"></div>
+        </article>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2>📅 Foco PF de Hoje</h2>
+              <span class="pill pill-emerald" id="hojeDiaBadge">--</span>
+            </div>
+            <div class="today-highlight" id="hojeFocoTexto">Carregando rotina...</div>
+            <ul class="week-strip" id="semanaLista"></ul>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>🔔 Conferências Financeiras PF</h2>
+              <span class="muted" id="checklistCounter">0/0</span>
+            </div>
+            <p class="muted" style="margin:0 0 10px;font-size:12px;">
+              Fonte única: rotina geral, estudos e carreira ficam na <strong>ferramenta externa de rotina</strong>; aqui ficam apenas conferências financeiras.
+            </p>
+            <form id="checklistQuickForm" class="inline-form">
+              <input
+                type="text"
+                id="checklistNovoTitulo"
+                placeholder="Nova conferência financeira PF..."
+                maxlength="160"
+                required
+              >
+              <input
+                type="text"
+                id="checklistNovoGrupo"
+                placeholder="Grupo"
+                value="Conciliação Bancária"
+                maxlength="80"
+                class="input-small"
+              >
+              <button type="submit" class="btn btn-primary btn-sm">Adicionar</button>
+            </form>
+            <ul id="checklistHomeList" class="checklist-ul"></ul>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2>📊 Fluxo Mensal (Últimos 6 Meses)</h2>
+              <div class="legend-inline">
+                <span class="dot dot-emerald"></span> Entradas
+                <span class="dot dot-rose"></span> Saídas
+              </div>
+            </div>
+            <div id="fluxoChartContainer" class="chart-box"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>🍩 Gastos por Categoria (Mês)</h2>
+              <span class="muted" id="totalGastosCatBadge">R$ 0,00</span>
+            </div>
+            <div id="categoriasChartContainer" class="chart-box"></div>
+          </article>
+        </div>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2>🏦 Contas PF</h2>
+              <button class="btn btn-ghost btn-sm" data-goto-tab="contas" type="button">Gerenciar →</button>
+            </div>
+            <div id="homeContasLista" class="mini-list"></div>
+          </article>
+
+          <article class="card">
+            <div class="card-header">
+              <h2>🎯 Metas Prioritárias</h2>
+              <button class="btn btn-ghost btn-sm" data-goto-tab="metas" type="button">Ver Metas →</button>
+            </div>
+            <div id="homeMetasLista" class="mini-list"></div>
+          </article>
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>🧾 Últimos Lançamentos do Mês</h2>
+            <button class="btn btn-ghost btn-sm" data-goto-tab="lancamentos" type="button">Ver Todos →</button>
+          </div>
+          <div id="homeUltimosLancamentos"></div>
+        </article>
+      </section>
+
+      <!-- TAB: LANCAMENTOS -->
+      <section id="tab-lancamentos" class="tab-panel">
+        <article class="card">
+          <div class="card-header">
+            <h2 id="lancFormTitle">➕ Novo Lançamento PF</h2>
+            <button id="lancCancelEditBtn" class="btn btn-ghost btn-sm hidden" type="button">
+              Cancelar edição
+            </button>
+          </div>
+          <form id="lancForm" class="form-grid">
+            <input type="hidden" id="lancId">
+            <label>
+              <span>Tipo</span>
+              <select id="lancTipo" required>
+                <option value="saida">Saída</option>
+                <option value="entrada">Entrada</option>
+                <option value="transferencia">Transferência</option>
+              </select>
+            </label>
+            <label>
+              <span>Data</span>
+              <input type="date" id="lancData" required value="{{ today_iso }}">
+            </label>
+            <label class="span-2">
+              <span>Descrição</span>
+              <input type="text" id="lancDescricao" placeholder="Ex.: Mercado semanal, Retirada pró-labore..." maxlength="160" required>
+            </label>
+            <label>
+              <span>Valor (R$)</span>
+              <input type="number" id="lancValor" step="0.01" min="0.01" placeholder="0.00" required>
+            </label>
+            <label>
+              <span id="lancContaOrigemLabel">Conta</span>
+              <select id="lancConta" required></select>
+            </label>
+            <label id="lancContaDestinoGroup" class="hidden">
+              <span>Conta Destino</span>
+              <select id="lancContaDestino"></select>
+            </label>
+            <label id="lancCategoriaGroup">
+              <span>Categoria</span>
+              <select id="lancCategoria"></select>
+            </label>
+            <label id="lancEsferaGroup">
+              <span>Esfera (PF × PJ)</span>
+              <select id="lancEsfera">
+                <option value="pf">PF — Pessoal</option>
+                <option value="pj_aporte_inicial">PJ — Aporte Inicial (R$ 4k)</option>
+                <option value="pj_operacional">PJ — Operacional (Temp.)</option>
+              </select>
+            </label>
+            <label>
+              <span>Status</span>
+              <select id="lancStatus">
+                <option value="confirmado">Confirmado</option>
+                <option value="pendente">Pendente</option>
+              </select>
+            </label>
+            <label class="span-2">
+              <span>Observação</span>
+              <input type="text" id="lancObs" placeholder="Opcional (nunca salvar senhas ou dados de cartão)" maxlength="400">
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="lancRecorrente">
+              <span>Lançamento recorrente</span>
+            </label>
+            <div id="lancEsferaHint" class="form-hint span-2 hidden"></div>
+            <div class="form-actions-end">
+              <button type="submit" class="btn btn-primary" id="lancSubmitBtn">Salvar Lançamento</button>
+            </div>
+          </form>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>📋 Extrato &amp; Filtros</h2>
+            <span class="muted" id="lancCountLabel">0 registros</span>
+          </div>
+          <div class="filter-bar">
+            <select id="filterMesMode">
+              <option value="selected">Mês selecionado no topo</option>
+              <option value="all">Todos os meses</option>
+            </select>
+            <select id="filterTipo">
+              <option value="">Todos os tipos</option>
+              <option value="entrada">Entradas</option>
+              <option value="saida">Saídas</option>
+              <option value="transferencia">Transferências</option>
+            </select>
+            <select id="filterConta">
+              <option value="">Todas as contas</option>
+            </select>
+            <select id="filterCategoria">
+              <option value="">Todas as categorias</option>
+            </select>
+            <select id="filterEsfera">
+              <option value="">Todas as esferas</option>
+              <option value="pf">PF — Pessoal</option>
+              <option value="pj_aporte_inicial">PJ — Aporte Inicial (R$ 4k)</option>
+              <option value="pj_operacional">PJ — Operacional (Temp.)</option>
+            </select>
+            <select id="filterStatus">
+              <option value="">Todos os status</option>
+              <option value="confirmado">Confirmado</option>
+              <option value="pendente">Pendente</option>
+            </select>
+            <input type="search" id="filterBusca" placeholder="Buscar descrição...">
+            <button id="clearFiltersBtn" class="btn btn-secondary btn-sm" type="button">Limpar</button>
+          </div>
+          <div id="lancBulkBar" class="bulk-bar hidden">
+            <strong id="lancBulkCount">0 selecionado(s)</strong>
+            <select id="bulkLancConta" aria-label="Alterar conta em lote"></select>
+            <select id="bulkLancEsfera" aria-label="Alterar esfera em lote">
+              <option value="">Manter esfera</option>
+              <option value="pf">PF — Pessoal</option>
+              <option value="pj_aporte_inicial">PJ — Aporte Inicial (R$ 4k)</option>
+              <option value="pj_operacional">PJ — Operacional (Temp.)</option>
+            </select>
+            <select id="bulkLancStatus" aria-label="Alterar status em lote">
+              <option value="">Manter status</option>
+              <option value="confirmado">Confirmado</option>
+              <option value="pendente">Pendente</option>
+            </select>
+            <button id="bulkLancApplyBtn" class="btn btn-primary btn-sm" type="button">Aplicar em Lote</button>
+            <button id="bulkLancDeleteBtn" class="btn btn-danger btn-sm" type="button">Excluir Selecionados</button>
+            <button id="bulkLancClearBtn" class="btn btn-ghost btn-sm" type="button">Limpar Seleção</button>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="lancToggleAll" title="Selecionar/desmarcar todos"></th>
+                  <th>Data</th>
+                  <th>Tipo</th>
+                  <th>Descrição</th>
+                  <th>Conta</th>
+                  <th>Esfera</th>
+                  <th>Categoria</th>
+                  <th>Status</th>
+                  <th class="text-right">Valor</th>
+                  <th class="text-right">Ações</th>
+                </tr>
+              </thead>
+              <tbody id="lancTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB: IMPORTAR EXTRATO -->
+      <section id="tab-importar" class="tab-panel">
+        <div class="alert-banner">
+          <strong>📥 Importação 100% Offline (OFX / CSV):</strong> Baixe os extratos pelo Firefox dedicado e envie aqui ou salve na pasta local <code>{{ extratos_dir }}</code>. Duplicados são detectados automaticamente.
+        </div>
+
+        <ol class="import-stepper" id="impStepper" aria-label="Etapas da importação">
+          <li class="import-step is-active" data-imp-step="1">
+            <span class="import-step-num">1</span>
+            <span>Conta Bancária</span>
+          </li>
+          <li class="import-step" data-imp-step="2">
+            <span class="import-step-num">2</span>
+            <span>Escolher Extrato</span>
+          </li>
+          <li class="import-step" data-imp-step="3">
+            <span class="import-step-num">3</span>
+            <span>Classificar</span>
+          </li>
+          <li class="import-step" data-imp-step="4">
+            <span class="import-step-num">4</span>
+            <span>Concluído</span>
+          </li>
+        </ol>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>1. Selecionar Conta e Extrato</h2>
+            <button id="impRefreshFilesBtn" class="btn btn-secondary btn-sm" type="button">🔄 Atualizar Pasta</button>
+          </div>
+          <div class="import-step-conta">
+            <label>
+              <span>Passo 1 · Conta bancária correspondente</span>
+              <select id="impConta" required></select>
+            </label>
+            <p class="muted import-step-hint">
+              Trocar a conta após ler o extrato atualiza a prévia e a detecção de duplicados automaticamente.
+            </p>
+          </div>
+
+          <div class="import-methods-grid">
+            <div class="import-method-box">
+              <span class="muted" style="font-weight:600;">Passo 2A · Enviar arquivo do computador (.OFX ou .CSV)</span>
+              <div class="import-input-row">
+                <input type="file" id="impFileInput" accept=".ofx,.qfx,.csv,.txt">
+                <button id="impUploadPreviewBtn" class="btn btn-primary btn-sm" type="button">Ler Arquivo</button>
+              </div>
+              <div id="impSelectedFileName" class="import-file-caption muted hidden"></div>
+            </div>
+
+            <div class="import-method-box">
+              <span class="muted" style="font-weight:600;">Passo 2B · Ou ler direto da pasta <code>_temp-dados\extratos</code></span>
+              <div class="import-input-row">
+                <select id="impPastaSelect"></select>
+                <button id="impFolderPreviewBtn" class="btn btn-secondary btn-sm" type="button">Ler da Pasta</button>
+              </div>
+            </div>
+          </div>
+        </article>
+
+        <article id="impPreviewCard" class="card hidden">
+          <div class="card-header">
+            <div class="imp-preview-heading">
+              <h2 id="impPreviewTitle">2. Classificar Lançamentos (PF × PJ)</h2>
+              <p id="impPreviewSummary" class="muted" style="margin:4px 0 0;"></p>
+            </div>
+            <div class="import-bulk-actions">
+              <button id="impSelectNovosBtn" class="btn btn-ghost btn-sm" type="button">Só novos</button>
+              <button id="impAllPfBtn" class="btn btn-secondary btn-sm" type="button">Marcar novos como PF</button>
+              <button id="impCancelPreviewBtn" class="btn btn-ghost btn-sm" type="button">Cancelar</button>
+              <button id="impConfirmBtn" class="btn btn-primary" type="button">Confirmar Importação</button>
+            </div>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th><input type="checkbox" id="impToggleAll" title="Selecionar/desmarcar todos"></th>
+                  <th>Data</th>
+                  <th>Descrição</th>
+                  <th class="text-right">Valor</th>
+                  <th>Status</th>
+                  <th>Classificação (1 clique)</th>
+                  <th>Categoria / Conta Origem ou Destino</th>
+                </tr>
+              </thead>
+              <tbody id="impPreviewBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article id="impDoneCard" class="card hidden">
+          <div class="card-header">
+            <div>
+              <h2 id="impDoneTitle">4. Importação concluída</h2>
+              <p id="impDoneSummary" class="muted" style="margin:4px 0 0;"></p>
+            </div>
+            <div class="import-bulk-actions">
+              <button id="impDoneGotoLancBtn" class="btn btn-primary btn-sm" type="button">Revisar / Editar em Lançamentos →</button>
+              <button id="impDoneUndoBtn" class="btn btn-danger btn-sm" type="button">Desfazer esta importação</button>
+              <button id="impDoneNewBtn" class="btn btn-secondary btn-sm" type="button">Nova importação</button>
+            </div>
+          </div>
+        </article>
+      </section>
+
+      <!-- TAB: CONTAS -->
+      <section id="tab-contas" class="tab-panel">
+        <div class="alert-banner">
+          <strong>🔐 Segurança Máxima (AGENTS.md):</strong> Nunca registre número de conta, agência, número de cartão, CVV ou chaves Pix aqui. Use apenas apelidos e nome da instituição.
+        </div>
+
+        <article class="card">
+          <div class="card-header">
+            <h2 id="contaFormTitle">➕ Cadastrar / Editar Conta PF</h2>
+            <button id="contaCancelEditBtn" class="btn btn-ghost btn-sm hidden" type="button">Cancelar edição</button>
+          </div>
+          <form id="contaForm" class="form-grid">
+            <input type="hidden" id="contaId">
+            <label>
+              <span>Apelido da Conta</span>
+              <input type="text" id="contaNome" placeholder="Ex.: Conta Principal, Reserva..." maxlength="80" required>
+            </label>
+            <label>
+              <span>Instituição</span>
+              <input type="text" id="contaInstituicao" placeholder="Ex.: Banco Exemplo..." maxlength="80" required>
+            </label>
+            <label>
+              <span>Tipo</span>
+              <select id="contaTipo">
+                <option value="corrente">Corrente</option>
+                <option value="carteira">Carteira / Pagamento</option>
+                <option value="reserva">Reserva / Cofre</option>
+                <option value="investimento">Investimento / Cripto</option>
+                <option value="dinheiro">Dinheiro Físico</option>
+              </select>
+            </label>
+            <label>
+              <span>Saldo Inicial (R$)</span>
+              <input type="number" id="contaSaldoInicial" step="0.01" value="0.00" required>
+            </label>
+            <label>
+              <span>Status</span>
+              <select id="contaStatus">
+                <option value="ativa">Ativa</option>
+                <option value="planejada">Planejada</option>
+                <option value="arquivada">Arquivada</option>
+              </select>
+            </label>
+            <label class="span-2">
+              <span>Observação</span>
+              <input type="text" id="contaObs" placeholder="Ex.: Acesso web somente pelo Firefox dedicado" maxlength="300">
+            </label>
+            <div id="contaSaldoReconcileBox" class="reconcile-box hidden">
+              <div class="reconcile-grid">
+                <div>
+                  <div class="muted">Movimentações confirmadas vinculadas: <strong id="contaMovNetLabel">R$ 0,00</strong> (<span id="contaMovCountLabel">0 mov.</span>)</div>
+                  <div style="margin-top:4px;">Saldo Atual resultante: <strong id="contaSaldoAtualPreview">R$ 0,00</strong></div>
+                </div>
+                <div class="reconcile-adjust">
+                  <span class="muted" style="font-size:12px;">Ajustar para Saldo Real do Banco (R$)</span>
+                  <div class="reconcile-adjust-row">
+                    <input type="number" id="contaSaldoDesejado" step="0.01" placeholder="Ex.: 2495.25">
+                    <button type="button" id="contaAplicarSaldoDesejadoBtn" class="btn btn-secondary btn-sm">Calcular Saldo Inicial</button>
+                    <button type="button" id="contaEditarVerMovsBtn" class="btn btn-ghost btn-sm hidden">Ver / Editar movimentações →</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="form-actions-end">
+              <button type="submit" class="btn btn-primary" id="contaSubmitBtn">Salvar Conta</button>
+            </div>
+          </form>
+        </article>
+
+        <div id="contasCardsGrid" class="cards-grid"></div>
+      </section>
+
+      <!-- TAB: CATEGORIAS -->
+      <section id="tab-categorias" class="tab-panel">
+        <article class="card">
+          <div class="card-header">
+            <h2 id="catFormTitle">➕ Nova Categoria PF</h2>
+            <button id="catCancelEditBtn" class="btn btn-ghost btn-sm hidden" type="button">Cancelar edição</button>
+          </div>
+          <form id="catForm" class="form-grid">
+            <input type="hidden" id="catId">
+            <label>
+              <span>Nome</span>
+              <input type="text" id="catNome" placeholder="Ex.: Alimentação Pessoal" maxlength="80" required>
+            </label>
+            <label>
+              <span>Tipo</span>
+              <select id="catTipo">
+                <option value="saida">Saída</option>
+                <option value="entrada">Entrada</option>
+              </select>
+            </label>
+            <label>
+              <span>Cor</span>
+              <input type="color" id="catCor" value="#10b981">
+            </label>
+            <label>
+              <span>Orçamento Mensal (R$)</span>
+              <input type="number" id="catOrcamento" step="0.01" min="0" value="0.00">
+            </label>
+            <label class="checkbox-inline">
+              <input type="checkbox" id="catAtiva" checked>
+              <span>Categoria ativa</span>
+            </label>
+            <div class="form-actions-end">
+              <button type="submit" class="btn btn-primary" id="catSubmitBtn">Salvar Categoria</button>
+            </div>
+          </form>
+        </article>
+
+        <div class="grid-2">
+          <article class="card">
+            <div class="card-header">
+              <h2>📉 Categorias de Saída</h2>
+            </div>
+            <div id="catSaidasList" class="cat-list"></div>
+          </article>
+          <article class="card">
+            <div class="card-header">
+              <h2>📈 Categorias de Entrada</h2>
+            </div>
+            <div id="catEntradasList" class="cat-list"></div>
+          </article>
+        </div>
+      </section>
+
+      <!-- TAB: METAS -->
+      <section id="tab-metas" class="tab-panel">
+        <article class="card">
+          <div class="card-header">
+            <h2 id="metaFormTitle">🎯 Nova Meta Pessoal (PF)</h2>
+            <button id="metaCancelEditBtn" class="btn btn-ghost btn-sm hidden" type="button">Cancelar edição</button>
+          </div>
+          <form id="metaForm" class="form-grid">
+            <input type="hidden" id="metaId">
+            <label class="span-2">
+              <span>Título da Meta</span>
+              <input type="text" id="metaTitulo" placeholder="Ex.: Reserva de Emergência PF" maxlength="140" required>
+            </label>
+            <label>
+              <span>Fase</span>
+              <select id="metaFase">
+                <option value="Fase A - Liquidez">Fase A - Liquidez</option>
+                <option value="Fase B - Regularização">Fase B - Regularização</option>
+                <option value="Fase C - Longo Prazo">Fase C - Longo Prazo</option>
+                <option value="Reserva Pessoal">Reserva Pessoal</option>
+              </select>
+            </label>
+            <label>
+              <span>Prioridade</span>
+              <select id="metaPrioridade">
+                <option value="alta">Alta</option>
+                <option value="media">Média</option>
+                <option value="baixa">Baixa</option>
+              </select>
+            </label>
+            <label>
+              <span>Valor Alvo (R$)</span>
+              <input type="number" id="metaAlvo" step="0.01" min="0" value="0.00">
+            </label>
+            <label>
+              <span>Valor Atual (R$)</span>
+              <input type="number" id="metaAtual" step="0.01" min="0" value="0.00">
+            </label>
+            <label>
+              <span>Prazo (Opcional)</span>
+              <input type="date" id="metaPrazo">
+            </label>
+            <label>
+              <span>Status</span>
+              <select id="metaStatus">
+                <option value="em_andamento">Em andamento</option>
+                <option value="concluida">Concluída</option>
+                <option value="pausada">Pausada</option>
+              </select>
+            </label>
+            <label class="span-2">
+              <span>Observação Estratégica</span>
+              <input type="text" id="metaObs" placeholder="Detalhes da estratégia sem misturar com PJ" maxlength="400">
+            </label>
+            <div class="form-actions-end">
+              <button type="submit" class="btn btn-primary" id="metaSubmitBtn">Salvar Meta</button>
+            </div>
+          </form>
+        </article>
+
+        <div id="metasGroupedContainer" class="metas-groups"></div>
+      </section>
+
+      <!-- TAB: EXPORTS -->
+      <section id="tab-exports" class="tab-panel">
+        <article class="card">
+          <div class="card-header">
+            <h2>📦 Cofre Privado &amp; Resumo Filtrado para IA</h2>
+            <button id="syncExportsBtn" class="btn btn-primary btn-sm" type="button">
+              🔄 Sincronizar Resumo IA
+            </button>
+          </div>
+          <div class="paths-grid">
+            <div class="path-item">
+              <span class="muted">Cofre Privado (Banco + Extratos, fora do workspace):</span>
+              <code id="expDataDir">{{ data_dir }}</code>
+            </div>
+            <div class="path-item">
+              <span class="muted">Banco SQLite:</span>
+              <code id="expDbPath">{{ data_dir }}\financas_pf.sqlite3</code>
+            </div>
+            <div class="path-item">
+              <span class="muted">Pasta de Resumo IA (apenas totais):</span>
+              <code id="expDir">{{ exports_dir }}</code>
+            </div>
+            <div class="path-item">
+              <span class="muted">Pasta de Extratos (OFX/CSV):</span>
+              <code id="expExtratosDir">{{ extratos_dir }}</code>
+            </div>
+            <div class="path-item">
+              <span class="muted">Última Sincronização Automática:</span>
+              <strong id="expLastSync">--</strong>
+            </div>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>🛡️ Visibilidade da IA &amp; Auditoria de Consultas</h2>
+            <span class="muted">Endpoint filtrado: <code>GET /api/ia/resumo</code></span>
+          </div>
+          <p class="muted" style="margin:0 0 12px;">
+            A IA enxerga <strong>apenas valores principais consolidados</strong> (saldo total PF, totais do mês e totais do aporte PJ). Contas individuais, lançamentos, categorias e metas ficam ocultos e exigem login + senha no gerenciador.
+          </p>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Consultado em</th>
+                  <th>Origem (IP)</th>
+                  <th>Mês Ref.</th>
+                  <th>Campos Retornados</th>
+                </tr>
+              </thead>
+              <tbody id="iaAuditTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>📄 Exports (Resumo IA em disco · Detalhes sob demanda após login)</h2>
+            <span class="muted">Arquivos detalhados são gerados em memória apenas após autenticação</span>
+          </div>
+          <div class="table-wrap">
+            <table class="data-table">
+              <thead>
+                <tr>
+                  <th>Arquivo</th>
+                  <th>Modo / Tamanho</th>
+                  <th>Última Atualização</th>
+                  <th class="text-right">Download</th>
+                </tr>
+              </thead>
+              <tbody id="exportsTableBody"></tbody>
+            </table>
+          </div>
+        </article>
+      </section>
+    </main>
+  </div>
+
+  <!-- MODAL RÁPIDO PARA NOVO LANÇAMENTO A PARTIR DA HOME -->
+  <div id="quickModalBackdrop" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="quickModalTitle">
+    <div class="modal-card">
+      <div class="card-header">
+        <h2 id="quickModalTitle">➕ Lançamento Rápido PF</h2>
+        <button id="closeQuickModalBtn" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <form id="quickLancForm" class="form-grid">
+        <label>
+          <span>Tipo</span>
+          <select id="qLancTipo" required>
+            <option value="saida">Saída</option>
+            <option value="entrada">Entrada</option>
+            <option value="transferencia">Transferência</option>
+          </select>
+        </label>
+        <label>
+          <span>Data</span>
+          <input type="date" id="qLancData" required value="{{ today_iso }}">
+        </label>
+        <label class="span-2">
+          <span>Descrição</span>
+          <input type="text" id="qLancDescricao" placeholder="Descrição do movimento PF..." maxlength="160" required>
+        </label>
+        <label>
+          <span>Valor (R$)</span>
+          <input type="number" id="qLancValor" step="0.01" min="0.01" placeholder="0.00" required>
+        </label>
+        <label>
+          <span id="qLancContaOrigemLabel">Conta</span>
+          <select id="qLancConta" required></select>
+        </label>
+        <label id="qLancContaDestinoGroup" class="hidden">
+          <span>Conta Destino</span>
+          <select id="qLancContaDestino"></select>
+        </label>
+        <label id="qLancCategoriaGroup">
+          <span>Categoria</span>
+          <select id="qLancCategoria"></select>
+        </label>
+        <label id="qLancEsferaGroup">
+          <span>Esfera (PF × PJ)</span>
+          <select id="qLancEsfera">
+            <option value="pf">PF — Pessoal</option>
+            <option value="pj_aporte_inicial">PJ — Aporte Inicial (R$ 4k)</option>
+            <option value="pj_operacional">PJ — Operacional (Temp.)</option>
+          </select>
+        </label>
+        <label>
+          <span>Status</span>
+          <select id="qLancStatus">
+            <option value="confirmado">Confirmado</option>
+            <option value="pendente">Pendente</option>
+          </select>
+        </label>
+        <label class="span-2">
+          <span>Observação</span>
+          <input type="text" id="qLancObs" maxlength="400" placeholder="Opcional">
+        </label>
+        <div id="qLancEsferaHint" class="form-hint span-2 hidden"></div>
+        <div class="form-actions-end span-2">
+          <button id="cancelQuickModalBtn" class="btn btn-secondary" type="button">Cancelar</button>
+          <button type="submit" class="btn btn-primary">Registrar Agora</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script src="{{ url_for('static', filename='app.js') }}?v={{ asset_v }}" defer></script>
+</body>
+</html>

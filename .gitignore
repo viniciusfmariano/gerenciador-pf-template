@@ -1,0 +1,26 @@
+# Segredos e ambiente local
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+secrets/
+
+# Bancos de dados, extratos e backups locais
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+data_vault/
+_temp-dados/
+extratos/
+backups/
+
+# Cache Python e ambientes virtuais
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.log
+*.zip
